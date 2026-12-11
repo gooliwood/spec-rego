@@ -1,13 +1,25 @@
 // L012-assign: `:=` in bodies and queries: local declaration, shadowing in nested bodies
 // (DESIGN.md "Leaves"). The `assign` special evaluates the right side and matches the left; the
-// `locals` stage renames each local declared by `:=` or `some` apart from every other name, keeping
-// the source name for messages, and reports the `:=` targets OPA refuses.
+// `locals` stage renames each local declared by `:=`/`some` apart, keeping the source name
+// for messages, and reports the `:=` targets OPA refuses.
 
-import { patternVars } from '../compiler/modules/safety.js';
 import { CODES, compileErrors } from '../core/errors.js';
 import { evaluate, match } from '../core/eval.js';
 import { RegoNumber } from '../core/number.js';
 import { defineSpecial, defineStage } from '../core/registry.js';
+
+// Collect the variable names a pattern term declares, in order. Kept local to this leaf so
+// the file does not depend on the base tree's layout.
+function patternVars(term, out) {
+  if (!term || typeof term !== 'object') return;
+  if (term.kind === 'Var') out.push(term.name);
+  else if (term.kind === 'Ref' && term.head.kind === 'Var' && term.path.length === 0) out.push(term.head.name);
+  else if (term.kind === 'ArrayTerm' || term.kind === 'SetTerm') {
+    for (const item of term.items) patternVars(item, out);
+  } else if (term.kind === 'ObjectTerm') {
+    for (const [, v] of term.entries) patternVars(v, out);
+  }
+}
 
 // The `assign` special: a composite left side is L013-unify's. A local target is bound, or
 // matched when it already holds a value.
@@ -208,10 +220,9 @@ function rewriteQueryAssign(lit) {
   call.infix = '=';
 }
 
-// One body, in place: its locals renamed apart from every name an enclosing scope holds. `scope`
-// maps the enclosing scope's source names to their runtime names; `args` is a rule's argument
-// names (a body assign of one is an error, not a shadow); `predeclared` holds names this body
-// already declares (an `every`'s key and value), which an assign of the same name does not rename.
+// One body, in place: its locals renamed apart from every name an enclosing scope holds.
+// `scope` maps enclosing source names to runtime names; `args` is a rule's argument names
+// (assigning one is an error); `predeclared` holds names this body already declares.
 function processBody(body, scope, ctx, st) {
   const declared = bodyDeclarations(body, st, ctx);
   const runtime = new Map(scope);
@@ -276,8 +287,7 @@ function rewriteRule(rule, st) {
   if (rule.else) rewriteRule(rule.else, st);
 }
 
-// rewriteLocals(program): the `locals` stage: each declared local renamed apart, source names kept
-// for messages.
+// rewriteLocals(program): the `locals` stage: each declared local renamed apart, source names kept for messages.
 export function rewriteLocals(program) {
   const st = { errors: [], counter: 0 };
   for (const mod of program.modules) {
@@ -286,5 +296,4 @@ export function rewriteLocals(program) {
   processBody(program.query, new Map(), { args: null, inQuery: true }, st);
   if (st.errors.length > 0) throw compileErrors(st.errors);
 }
-
 defineStage('locals', rewriteLocals);
