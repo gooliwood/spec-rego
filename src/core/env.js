@@ -5,6 +5,50 @@
 // backtracking evaluator can keep every Env it was handed.
 
 import { InternalError } from './errors.js';
+import { ruleOf } from './registry.js';
+
+class RuleCache {
+  #ctx;
+  #store = new Map();
+
+  constructor(ctx) {
+    this.#ctx = ctx;
+  }
+
+  has(rs) {
+    if (this.#store.has(rs)) return true;
+    if (rs !== null && typeof rs === 'object' && (rs.kind === 'set' || rs.kind === 'complete')) {
+      const entry = ruleOf(rs.kind);
+      if (entry !== null && typeof entry === 'object' && typeof entry.value === 'function') {
+        const val = entry.value(rs, this.#ctx);
+        this.#store.set(rs, val);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  get(rs) {
+    return this.#store.get(rs);
+  }
+
+  set(rs, val) {
+    this.#store.set(rs, val);
+    return this;
+  }
+
+  delete(rs) {
+    return this.#store.delete(rs);
+  }
+
+  clear() {
+    this.#store.clear();
+  }
+
+  get size() {
+    return this.#store.size;
+  }
+}
 
 export class Context {
   /**
@@ -18,7 +62,7 @@ export class Context {
     this.input = input;
     this.strict = strict;
     this.overrides = overrides;
-    this.cache = new Map();
+    this.cache = new RuleCache(this);
     this.builtinErrors = builtinErrors;
   }
 
